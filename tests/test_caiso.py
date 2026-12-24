@@ -1616,5 +1616,91 @@ def test_transmission_interface_usage_handles_empty_csv(
     assert "No Transmission Interface Usage data was downloaded" in caplog.text
 
 
+def test_get_renewable_forecast_actual_and_rtm_alias(tmp_path, monkeypatch):
+    """Test SLD_REN_FCST separated wind/solar forecast download and RTM->RTD mapping."""
+    cfg = CAISOConfig(
+        raw_dir=tmp_path / "raw",
+        xml_dir=tmp_path / "xml",
+        data_dir=tmp_path / "data",
+    )
+    client = CAISOClient(config=cfg)
+    captured_params = []
+
+    xml_body = """<?xml version="1.0"?>
+<root xmlns:ns="http://www.caiso.com/soa/OASISReport_v1.xsd">
+  <MessagePayload><RTO><REPORT>
+    <ns:REPORT_DATA>
+      <ns:DATA_ITEM>RENEW_FCST_ACT_MW</ns:DATA_ITEM>
+      <ns:OPR_DATE>2024-06-01</ns:OPR_DATE>
+      <ns:INTERVAL_NUM>12</ns:INTERVAL_NUM>
+      <ns:VALUE>14500.5</ns:VALUE>
+      <ns:TRADING_HUB>SP15</ns:TRADING_HUB>
+      <ns:RENEWABLE_TYPE>Solar</ns:RENEWABLE_TYPE>
+    </ns:REPORT_DATA>
+  </REPORT></RTO></MessagePayload>
+</root>"""
+
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("20240601_SLD_REN_FCST.xml", xml_body)
+    zip_bytes = buf.getvalue()
+
+    def fake_request(params):
+        captured_params.append(params)
+        return zip_bytes
+
+    monkeypatch.setattr(client, "_make_request", fake_request)
+
+    assert client.get_renewable_forecast(Market.ACTUAL, date(2024, 6, 1), date(2024, 6, 2)) is True
+    assert client.get_renewable_forecast(Market.RTM, date(2024, 6, 1), date(2024, 6, 2)) is True
+    assert client.get_renewable_forecast(Market.RUC, date(2024, 6, 1), date(2024, 6, 2)) is False
+
+    assert captured_params[0]["queryname"] == "SLD_REN_FCST"
+    assert captured_params[0]["market_run_id"] == "ACTUAL"
+    assert captured_params[1]["market_run_id"] == "RTD"
+    saved_csvs = sorted(cfg.data_dir.glob("*SLD_REN_FCST*.csv"))
+    assert len(saved_csvs) == 2
+
+
+def test_get_production_and_curtailments_fallback_filename(tmp_path):
+    """Test CAISO annual 5-min production/curtailments workbook tries both URL styles."""
+    cfg = CAISOConfig(
+        raw_dir=tmp_path / "raw",
+        xml_dir=tmp_path / "xml",
+        data_dir=tmp_path / "data",
+    )
+    client = CAISOClient(config=cfg)
+
+    resp_404 = Mock(status_code=404, content=b"")
+    resp_ok = Mock(status_code=200, content=b"PK\x03\x04fake-xlsx-content")
+
+    with patch.object(client.session, "get", side_effect=[resp_404, resp_ok]) as mock_get:
+        assert client.get_production_and_curtailments(2023) is True
+        assert mock_get.call_count == 2
+        assert "production-and-curtailments-data-2023.xlsx" in mock_get.call_args_list[0][0][0]
+        assert "productionandcurtailmentsdata_2023.xlsx" in mock_get.call_args_list[1][0][0]
+
+    assert (cfg.data_dir / "production_and_curtailments_2023.xlsx").exists()
+
+
+def test_get_monthly_curtailments(tmp_path):
+    """Test CAISO monthly curtailments CSV download."""
+    cfg = CAISOConfig(
+        raw_dir=tmp_path / "raw",
+        xml_dir=tmp_path / "xml",
+        data_dir=tmp_path / "data",
+    )
+    client = CAISOClient(config=cfg)
+    resp_ok = Mock(status_code=200, content=b"Date,Wind and solar curtailment\n5/1/2014,10282\n")
+
+    with patch.object(client.session, "get", return_value=resp_ok):
+        assert client.get_monthly_curtailments() is True
+
+    assert (cfg.data_dir / "caiso_curtailments_monthly.csv").exists()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

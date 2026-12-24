@@ -89,6 +89,7 @@ class ISONEConfig:
     timeout: int = 30
     max_retries: int = 3
     retry_backoff_s: float = 1.5
+    rate_limit_delay: float = 0.0
 
     @classmethod
     def from_ini_file(cls, config_path: Optional[Path] = None) -> "ISONEConfig":
@@ -208,6 +209,14 @@ class ISONEClient:
         )
         if self.config.username and self.config.password:
             self.session.auth = (self.config.username, self.config.password)
+        self._last_request_time: float = 0.0
+
+    def _rate_limit(self) -> None:
+        if self.config.rate_limit_delay > 0:
+            elapsed = time.time() - self._last_request_time
+            if elapsed < self.config.rate_limit_delay:
+                time.sleep(self.config.rate_limit_delay - elapsed)
+            self._last_request_time = time.time()
 
     # -----------------------------
     # Core HTTP helpers
@@ -231,6 +240,7 @@ class ISONEClient:
         last_err: Optional[Exception] = None
         for attempt in range(1, self.config.max_retries + 1):
             try:
+                self._rate_limit()
                 logger.debug("GET %s (attempt %d/%d)", url, attempt, self.config.max_retries)
                 r = self.session.get(url, params=params, timeout=self.config.timeout)
                 if r.status_code == 401:
@@ -239,6 +249,18 @@ class ISONEClient:
                         "ISO-NE returned 401 Unauthorized. If curl works, the URL/path here is likely wrong "
                         "or your account is not enabled for this specific service."
                     )
+                if r.status_code == 429:
+                    wait_s = max(60.0, self.config.retry_backoff_s * attempt)
+                    logger.warning(
+                        "ISO-NE rate limited (429) for %s; backing off %.0fs (attempt %d/%d)",
+                        url,
+                        wait_s,
+                        attempt,
+                        self.config.max_retries,
+                    )
+                    if attempt < self.config.max_retries:
+                        time.sleep(wait_s)
+                        continue
                 r.raise_for_status()
                 # Some endpoints occasionally return empty body with 204-like semantics; be defensive.
                 if not r.content:
@@ -562,6 +584,92 @@ class ISONEClient:
             self._save_json(payload, out_path)
             saved.append(out_path)
 
+        return saved
+
+    # ---- Generation Fuel Mix & Renewable Forecasts (authenticated) ----
+    def get_fuel_mix(
+        self,
+        start_date: DateLike,
+        end_date_exclusive: DateLike,
+        *,
+        fuel_category_rollup: Optional[str] = None,
+        out_dir: Optional[Path] = None,
+    ) -> List[Path]:
+        """Download real-time generation fuel mix (Wind, Solar, Hydro, Gas, etc.).
+
+        Endpoints:
+          - /genfuelmix/day/{day}
+          - /genfuelmix/day/{day}/fuelCategoryRollup/{fuelCategoryRollup}
+
+        Parameters
+        ----------
+        fuel_category_rollup : str, optional
+            Optional rollup filter such as ``"Renewables"``, ``"Hydro"``,
+            ``"Natural Gas"``, ``"Nuclear"``, ``"Coal"``, ``"Oil"``, or ``"Batteries"``.
+        """
+        start = _parse_date(start_date)
+        end = _parse_date(end_date_exclusive)
+        suffix = (
+            f"_{fuel_category_rollup.strip().lower().replace(' ', '_')}"
+            if fuel_category_rollup
+            else ""
+        )
+        out_dir = out_dir or (self.config.data_dir / "genfuelmix")
+
+        saved: List[Path] = []
+        for d in _iter_days(start, end):
+            day = _yyyymmdd(d)
+            path = f"genfuelmix/day/{day}"
+            if fuel_category_rollup:
+                path = f"{path}/fuelCategoryRollup/{fuel_category_rollup.strip()}"
+            payload = self._request_json(path, authenticated=True)
+            out_path = out_dir / f"{day}{suffix}.json"
+            self._save_json(payload, out_path)
+            saved.append(out_path)
+        return saved
+
+    def get_wind_power_forecast(
+        self,
+        start_date: DateLike,
+        end_date_exclusive: DateLike,
+        *,
+        out_dir: Optional[Path] = None,
+    ) -> List[Path]:
+        """Download Seven-Day Wind Power Forecast (/sevendaywindpowerforecast/day/{day})."""
+        start = _parse_date(start_date)
+        end = _parse_date(end_date_exclusive)
+        out_dir = out_dir or (self.config.data_dir / "sevendaywindpowerforecast")
+
+        saved: List[Path] = []
+        for d in _iter_days(start, end):
+            day = _yyyymmdd(d)
+            payload = self._request_json(f"sevendaywindpowerforecast/day/{day}", authenticated=True)
+            out_path = out_dir / f"{day}.json"
+            self._save_json(payload, out_path)
+            saved.append(out_path)
+        return saved
+
+    def get_solar_power_forecast(
+        self,
+        start_date: DateLike,
+        end_date_exclusive: DateLike,
+        *,
+        out_dir: Optional[Path] = None,
+    ) -> List[Path]:
+        """Download Seven-Day Solar Power Forecast (/sevendaysolarpowerforecast/day/{day})."""
+        start = _parse_date(start_date)
+        end = _parse_date(end_date_exclusive)
+        out_dir = out_dir or (self.config.data_dir / "sevendaysolarpowerforecast")
+
+        saved: List[Path] = []
+        for d in _iter_days(start, end):
+            day = _yyyymmdd(d)
+            payload = self._request_json(
+                f"sevendaysolarpowerforecast/day/{day}", authenticated=True
+            )
+            out_path = out_dir / f"{day}.json"
+            self._save_json(payload, out_path)
+            saved.append(out_path)
         return saved
 
 

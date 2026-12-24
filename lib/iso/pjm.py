@@ -11,6 +11,7 @@ from typing import Optional, Dict, Any, Union
 from datetime import date, timedelta
 from pathlib import Path
 import logging
+import os
 import requests
 from dataclasses import dataclass
 from enum import Enum
@@ -225,6 +226,34 @@ class PJMConfig:
             kwargs["page_row_count"] = int(pjm_config["page_row_count"])
 
         return cls(**kwargs)
+
+    @classmethod
+    def from_env(cls) -> "PJMConfig":
+        """Load PJM configuration from environment variables."""
+        kwargs: Dict[str, Any] = {}
+        if os.getenv("PJM_API_KEY"):
+            kwargs["api_key"] = os.getenv("PJM_API_KEY")
+        if os.getenv("PJM_DATA_DIR"):
+            kwargs["data_dir"] = Path(os.environ["PJM_DATA_DIR"])
+        return cls(**kwargs)
+
+    @classmethod
+    def load(cls, config_path: Optional[Path] = None) -> "PJMConfig":
+        """Load configuration from INI file with environment-variable fallback."""
+        ini_cfg = cls.from_ini_file(config_path)
+        env_cfg = cls.from_env()
+        return cls(
+            base_url=ini_cfg.base_url,
+            api_key=ini_cfg.api_key or env_cfg.api_key,
+            data_dir=(
+                ini_cfg.data_dir if ini_cfg.data_dir != Path("data/PJM") else env_cfg.data_dir
+            ),
+            max_retries=ini_cfg.max_retries,
+            retry_delay=ini_cfg.retry_delay,
+            timeout=ini_cfg.timeout,
+            rate_limit_delay=ini_cfg.rate_limit_delay,
+            page_row_count=ini_cfg.page_row_count,
+        )
 
     @classmethod
     def create_template_ini(cls, output_path: Path = Path("user_config.ini")):

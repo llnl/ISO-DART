@@ -199,7 +199,7 @@ Real-time tracking of unplanned (forced) generation resource outages.
 System Wide Actual Load vs Forecast
 ------------------------------------
 
-**Report:** NP6-346-CD
+**Report:** GEN-55-CD
 **Method:** ``get_system_wide_actual_load_vs_forecast()``
 **Update Frequency:** Hourly
 

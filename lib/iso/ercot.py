@@ -216,6 +216,47 @@ class ERCOTConfig:
         return cls(**kwargs)
 
     @classmethod
+    def from_env(cls) -> "ERCOTConfig":
+        """Load ERCOT configuration from environment variables."""
+        kwargs: Dict[str, Any] = {}
+        if os.getenv("ERCOT_API_KEY"):
+            kwargs["api_key"] = os.getenv("ERCOT_API_KEY")
+        if os.getenv("ERCOT_USERNAME"):
+            kwargs["username"] = os.getenv("ERCOT_USERNAME")
+        if os.getenv("ERCOT_PASSWORD"):
+            kwargs["password"] = os.getenv("ERCOT_PASSWORD")
+        if os.getenv("ERCOT_DATA_DIR"):
+            kwargs["data_dir"] = Path(os.environ["ERCOT_DATA_DIR"])
+        return cls(**kwargs)
+
+    @classmethod
+    def load(cls, config_path: Optional[Path] = None) -> "ERCOTConfig":
+        """Load config from INI file with environment variable fallback."""
+        ini_cfg = cls.from_ini_file(config_path)
+        env_cfg = cls.from_env()
+        return cls(
+            base_url=ini_cfg.base_url,
+            api_key=ini_cfg.api_key or env_cfg.api_key,
+            use_query_key=ini_cfg.use_query_key,
+            username=ini_cfg.username or env_cfg.username,
+            password=ini_cfg.password or env_cfg.password,
+            token_url=ini_cfg.token_url,
+            client_id=ini_cfg.client_id,
+            scope=ini_cfg.scope,
+            token_file=ini_cfg.token_file,
+            token_expiration_seconds=ini_cfg.token_expiration_seconds,
+            data_dir=(
+                ini_cfg.data_dir if ini_cfg.data_dir != Path("data/ERCOT") else env_cfg.data_dir
+            ),
+            max_retries=ini_cfg.max_retries,
+            retry_delay=ini_cfg.retry_delay,
+            timeout=ini_cfg.timeout,
+            rate_limit_delay=ini_cfg.rate_limit_delay,
+            archive_rate_limit_delay=ini_cfg.archive_rate_limit_delay,
+            default_page_size=ini_cfg.default_page_size,
+        )
+
+    @classmethod
     def create_template_ini(cls, output_path: Path = Path("user_config.ini")) -> None:
         """Create (or append) a template INI section for users to fill in."""
         template = """[ercot]
@@ -2278,12 +2319,13 @@ class ERCOTClient:
         params: Optional[Params] = None,
         fetch_all_pages: bool = True,
     ) -> Optional[Json]:
-        """Wind Power Production Hourly Averaged Actual (NP4-732-CD): /np4-732-cd/wind_power_production_hourly_averaged_actual
+        """Wind Power Production - Hourly Averaged Actual and Forecasted Values (NP4-732-CD).
 
-        Hourly-averaged wind generation actuals across ERCOT.
+        Endpoint: ``/np4-732-cd/wpp_hrly_avrg_actl_fcast``
+        Includes system-wide hourly actual wind generation, HSL, STWPF, and WGRPP forecasts.
         """
         return self.get_report_by_timerange(
-            "np4-732-cd/wind_power_production_hourly_averaged_actual",
+            "np4-732-cd/wpp_hrly_avrg_actl_fcast",
             from_param="deliveryDateFrom",
             to_param="deliveryDateTo",
             start=delivery_date_from,
@@ -2291,6 +2333,57 @@ class ERCOTClient:
             params=params,
             fetch_all_pages=fetch_all_pages,
             param_format="date",
+        )
+
+    def get_wind_power_production_by_geo(
+        self,
+        delivery_date_from: DateLike,
+        delivery_date_to: Optional[DateLike] = None,
+        *,
+        params: Optional[Params] = None,
+        fetch_all_pages: bool = True,
+    ) -> Optional[Json]:
+        """Wind Power Production - Hourly Averaged Actual & Forecast by Geo Region (NP4-742-CD).
+
+        Endpoint: ``/np4-742-cd/wpp_hrly_actual_fcast_geo``
+        Includes system-wide and regional (Panhandle, Coastal, South, West, North) actuals,
+        COP HSL, STWPF, and WGRPP forecasts.
+        """
+        return self.get_report_by_timerange(
+            "np4-742-cd/wpp_hrly_actual_fcast_geo",
+            from_param="deliveryDateFrom",
+            to_param="deliveryDateTo",
+            start=delivery_date_from,
+            end=delivery_date_to or delivery_date_from,
+            params=params,
+            fetch_all_pages=fetch_all_pages,
+            param_format="date",
+        )
+
+    def get_wind_power_production_5min(
+        self,
+        interval_ending_from: DateLike,
+        interval_ending_to: Optional[DateLike] = None,
+        *,
+        by_geo: bool = False,
+        params: Optional[Params] = None,
+        fetch_all_pages: bool = True,
+    ) -> Optional[Json]:
+        """Wind Power Production - Actual 5-Minute Averaged Values (NP4-733-CD / NP4-743-CD)."""
+        report_path = (
+            "np4-743-cd/wpp_actual_5min_avg_values_geo"
+            if by_geo
+            else "np4-733-cd/wpp_actual_5min_avg_values"
+        )
+        return self.get_report_by_timerange(
+            report_path,
+            from_param="intervalEndingFrom",
+            to_param="intervalEndingTo",
+            start=interval_ending_from,
+            end=interval_ending_to or interval_ending_from,
+            params=params,
+            fetch_all_pages=fetch_all_pages,
+            param_format="timestamp",
         )
 
     def get_solar_power_production(
@@ -2301,12 +2394,13 @@ class ERCOTClient:
         params: Optional[Params] = None,
         fetch_all_pages: bool = True,
     ) -> Optional[Json]:
-        """Solar Power Production Hourly Averaged Actual (NP4-737-CD): /np4-737-cd/solar_power_production_hourly_averaged_actual
+        """Solar Power Production - Hourly Averaged Actual and Forecasted Values (NP4-737-CD).
 
-        Hourly-averaged solar generation actuals across ERCOT.
+        Endpoint: ``/np4-737-cd/spp_hrly_avrg_actl_fcast``
+        Includes system-wide hourly actual solar generation, HSL, STPPF, and PVGRPP forecasts.
         """
         return self.get_report_by_timerange(
-            "np4-737-cd/solar_power_production_hourly_averaged_actual",
+            "np4-737-cd/spp_hrly_avrg_actl_fcast",
             from_param="deliveryDateFrom",
             to_param="deliveryDateTo",
             start=delivery_date_from,
@@ -2314,6 +2408,89 @@ class ERCOTClient:
             params=params,
             fetch_all_pages=fetch_all_pages,
             param_format="date",
+        )
+
+    def get_solar_power_production_by_geo(
+        self,
+        delivery_date_from: DateLike,
+        delivery_date_to: Optional[DateLike] = None,
+        *,
+        params: Optional[Params] = None,
+        fetch_all_pages: bool = True,
+    ) -> Optional[Json]:
+        """Solar Power Production - Hourly Averaged Actual & Forecast by Geo Region (NP4-745-CD).
+
+        Endpoint: ``/np4-745-cd/spp_hrly_actual_fcast_geo``
+        Includes system-wide and regional actual solar generation, COP HSL, STPPF, and PVGRPP.
+        """
+        return self.get_report_by_timerange(
+            "np4-745-cd/spp_hrly_actual_fcast_geo",
+            from_param="deliveryDateFrom",
+            to_param="deliveryDateTo",
+            start=delivery_date_from,
+            end=delivery_date_to or delivery_date_from,
+            params=params,
+            fetch_all_pages=fetch_all_pages,
+            param_format="date",
+        )
+
+    def get_sced_gen_resource_data(
+        self,
+        start: DateLike,
+        end: DateLike,
+        *,
+        resource_name: Optional[str] = None,
+        resource_type: Optional[str] = None,
+        params: Optional[Params] = None,
+        fetch_all_pages: bool = True,
+    ) -> Optional[Json]:
+        """60-Day SCED Generation Resource Data (NP3-965-ER): /np3-965-er/60_sced_gen_res_data.
+
+        Unit-level SCED telemetry including telemetered net output, HSL, LSL, base points,
+        and offer curves. Filter ``resource_type`` to e.g. ``"WIND"`` or ``"PVGR"`` to
+        reduce payload size.
+        """
+        p: Params = dict(params or {})
+        if resource_name is not None:
+            p["resourceName"] = resource_name
+        if resource_type is not None:
+            p["resourceType"] = resource_type
+        return self.get_report_by_timerange(
+            "np3-965-er/60_sced_gen_res_data",
+            from_param="SCEDTimestampFrom",
+            to_param="SCEDTimestampTo",
+            start=start,
+            end=end,
+            params=p,
+            fetch_all_pages=fetch_all_pages,
+            param_format="timestamp",
+        )
+
+    def get_sced_smne_gen_resource(
+        self,
+        start: DateLike,
+        end: DateLike,
+        *,
+        resource_code: Optional[str] = None,
+        params: Optional[Params] = None,
+        fetch_all_pages: bool = True,
+    ) -> Optional[Json]:
+        """60-Day SCED Settlement Metered Net Energy for Gen Resources (NP3-965-ER).
+
+        Endpoint: ``/np3-965-er/60_sced_smne_gen_res``
+        """
+        p: Params = dict(params or {})
+        if resource_code is not None:
+            p["resourceCode"] = resource_code
+        return self.get_report_by_timerange(
+            "np3-965-er/60_sced_smne_gen_res",
+            from_param="intervalTimeFrom",
+            to_param="intervalTimeTo",
+            start=start,
+            end=end,
+            params=p,
+            fetch_all_pages=fetch_all_pages,
+            param_format="timestamp",
         )
 
     def get_fuel_mix(
@@ -2326,7 +2503,10 @@ class ERCOTClient:
     ) -> Optional[Json]:
         """Fuel Mix Report (NP6-785-ER): /np6-785-er/fuel_mix
 
-        Generation by fuel type (Gas, Coal, Nuclear, Wind, Solar, Other) at 5-minute intervals.
+        Note: ERCOT's Public API OpenAPI specification does not expose a ``fuel_mix``
+        sub-endpoint under ``np6-785-er`` (Historical RTM SPPs). Kept for backwards
+        compatibility; for renewable actuals use ``get_wind_power_production()`` and
+        ``get_solar_power_production()``.
         """
         return self.get_report_by_timerange(
             "np6-785-er/fuel_mix",
@@ -2347,12 +2527,12 @@ class ERCOTClient:
         params: Optional[Params] = None,
         fetch_all_pages: bool = True,
     ) -> Optional[Json]:
-        """System Wide Actual Load vs Forecast (NP6-346-CD): /np6-346-cd/system_wide_actual_load_vs_forecast
+        """Hourly Real-Time Load vs. Actual Report (GEN-55-CD): /gen-55-cd/hrly_rt_load_fcast_actual
 
-        ERCOT system-wide load actuals compared against forecasts.
+        ERCOT system-wide load actuals compared against current-day and day-ahead forecasts.
         """
         return self.get_report_by_timerange(
-            "np6-346-cd/system_wide_actual_load_vs_forecast",
+            "gen-55-cd/hrly_rt_load_fcast_actual",
             from_param="deliveryDateFrom",
             to_param="deliveryDateTo",
             start=delivery_date_from,
@@ -2372,12 +2552,12 @@ class ERCOTClient:
         params: Optional[Params] = None,
         fetch_all_pages: bool = True,
     ) -> Optional[Json]:
-        """Actual System Lambda (NP6-905-CD): /np6-905-cd/actual_system_lambda
+        """SCED System Lambda (NP6-322-CD): /np6-322-cd/sced_system_lambda
 
         System lambda (marginal cost of energy) at 5-minute SCED intervals.
         """
         return self.get_report_by_timerange(
-            "np6-905-cd/actual_system_lambda",
+            "np6-322-cd/sced_system_lambda",
             from_param="SCEDTimestampFrom",
             to_param="SCEDTimestampTo",
             start=sced_timestamp_from,
@@ -2903,13 +3083,14 @@ class ERCOTClient:
         params: Optional[Params] = None,
         fetch_all_pages: bool = True,
     ) -> Optional[Json]:
-        """SCED Shadow Prices and Binding Transmission Constraints (NP6-86-CD): /np6-86-cd/sced_shadow_prices_binding_tx_constraints
+        """SCED Shadow Prices and Binding Transmission Constraints (NP6-86-CD).
 
-        Details on shadow prices for binding or violated transmission constraints in SCED.
-        Useful for identifying when DC ties, interfaces, or transmission lines hit limits.
+        Endpoint: /np6-86-cd/shdw_prices_bnd_trns_const. Details on shadow prices for
+        binding or violated transmission constraints in SCED; useful for identifying
+        when DC ties, interfaces, or transmission lines hit limits.
         """
         return self.get_report_by_timerange(
-            "np6-86-cd/sced_shadow_prices_binding_tx_constraints",
+            "np6-86-cd/shdw_prices_bnd_trns_const",
             from_param="SCEDTimestampFrom",
             to_param="SCEDTimestampTo",
             start=sced_timestamp_from,

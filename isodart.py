@@ -67,6 +67,7 @@ def handle_caiso(args):
         market_map = {
             "dam": Market.DAM,
             "rtm": Market.RTM,
+            "rtd": Market.RTD,
             "hasp": Market.HASP,
             "rtpd": Market.RTPD,
             "ruc": Market.RUC,
@@ -115,6 +116,24 @@ def handle_caiso(args):
         elif args.data_type == "wind-solar":
             logger.info("Downloading wind and solar summary...")
             success = client.get_wind_solar_summary(args.start, end_date)
+
+        elif args.data_type == "renewable-forecast":
+            market = market_map.get((args.market or "actual").lower())
+            if market not in [Market.ACTUAL, Market.DAM, Market.HASP, Market.RTD, Market.RTM]:
+                logger.error(f"Invalid market for renewable forecast: {args.market}")
+                return False
+            logger.info(f"Downloading CAISO {market.value} Wind & Solar forecast/actuals...")
+            success = client.get_renewable_forecast(market, args.start, end_date)
+
+        elif args.data_type == "production-curtailments":
+            logger.info(
+                f"Downloading CAISO 5-min production & curtailments for {args.start.year}..."
+            )
+            success = client.get_production_and_curtailments(args.start.year)
+
+        elif args.data_type == "monthly-curtailments":
+            logger.info("Downloading CAISO monthly curtailments CSV...")
+            success = client.get_monthly_curtailments()
 
         elif args.data_type == "fuel-prices":
             logger.info("Downloading fuel prices...")
@@ -294,7 +313,7 @@ def handle_miso(args):
 
     logger.info(f"Processing MISO data request: {args.data_type}")
 
-    config = MISOConfig.from_ini_file()
+    config = MISOConfig.load()
     client = MISOClient(config)
 
     try:
@@ -722,6 +741,22 @@ def handle_spp(args):
             logger.info("Downloading SPP Virtual Clearing data...")
             success = client.get_virtual_clearing(args.start, end_date)
 
+        elif args.data_type == "ver-curtailments":
+            logger.info("Downloading SPP 5-min VER Curtailments...")
+            success = client.get_ver_curtailments(args.start, end_date)
+
+        elif args.data_type == "gen-mix":
+            logger.info("Downloading SPP 5-min historical Generation Mix...")
+            success = client.get_generation_mix(args.start, end_date)
+
+        elif args.data_type == "gen-outages":
+            logger.info("Downloading SPP hourly Generation Outage Capacity by fuel...")
+            success = client.get_generation_outages(args.start, end_date)
+
+        elif args.data_type == "gen-capacity":
+            logger.info("Downloading SPP hourly Generation Capacity by fuel type...")
+            success = client.get_hourly_generation_capacity(args.start, end_date)
+
         else:
             logger.error(f"Unknown SPP data type: {args.data_type}")
             logger.info(
@@ -752,7 +787,7 @@ def handle_pjm(args):
 
     logger.info(f"Processing PJM data request: {args.data_type}")
 
-    config = PJMConfig.from_ini_file()
+    config = PJMConfig.load()
     client = PJMClient(config)
     success = False
 
@@ -849,7 +884,7 @@ def handle_ercot(args):
 
     logger.info(f"Processing ERCOT data request: {args.data_type}")
 
-    config = ERCOTConfig.from_ini_file()
+    config = ERCOTConfig.load()
     client = ERCOTClient(config)
 
     def _save(payload, label):
@@ -1048,7 +1083,8 @@ def handle_ercot(args):
                 return False
 
         elif args.data_type == "generation":
-            # Generation types: wind, solar, fuel_mix, unplanned_outages
+            # Generation types: wind, wind_geo, wind_5min, solar, solar_geo, sced_gen, sced_smne,
+            # fuel_mix, unplanned_outages
             gen_type = getattr(args, "gen_type", "fuel_mix")
 
             if gen_type == "wind":
@@ -1056,10 +1092,41 @@ def handle_ercot(args):
                 payload = client.get_wind_power_production(args.start, end_date)
                 return _save(payload, "wind_power_production")
 
+            elif gen_type == "wind_geo":
+                logger.info("Downloading ERCOT regional wind power production...")
+                payload = client.get_wind_power_production_by_geo(args.start, end_date)
+                return _save(payload, "wind_power_production_geo")
+
+            elif gen_type == "wind_5min":
+                logger.info("Downloading ERCOT 5-min wind power production...")
+                start_dt = datetime.combine(args.start, datetime.min.time())
+                end_dt = datetime.combine(end_date, datetime.max.time())
+                payload = client.get_wind_power_production_5min(start_dt, end_dt)
+                return _save(payload, "wind_power_production_5min")
+
             elif gen_type == "solar":
                 logger.info("Downloading ERCOT solar power production...")
                 payload = client.get_solar_power_production(args.start, end_date)
                 return _save(payload, "solar_power_production")
+
+            elif gen_type == "solar_geo":
+                logger.info("Downloading ERCOT regional solar power production...")
+                payload = client.get_solar_power_production_by_geo(args.start, end_date)
+                return _save(payload, "solar_power_production_geo")
+
+            elif gen_type == "sced_gen":
+                logger.info("Downloading ERCOT 60-day SCED generation resource data...")
+                start_dt = datetime.combine(args.start, datetime.min.time())
+                end_dt = datetime.combine(end_date, datetime.max.time())
+                payload = client.get_sced_gen_resource_data(start_dt, end_dt)
+                return _save(payload, "sced_gen_resource_data")
+
+            elif gen_type == "sced_smne":
+                logger.info("Downloading ERCOT 60-day SCED SMNE generation data...")
+                start_dt = datetime.combine(args.start, datetime.min.time())
+                end_dt = datetime.combine(end_date, datetime.max.time())
+                payload = client.get_sced_smne_gen_resource(start_dt, end_dt)
+                return _save(payload, "sced_smne_gen_resource")
 
             elif gen_type == "fuel_mix":
                 logger.info("Downloading ERCOT fuel mix (5-minute intervals)...")
@@ -1077,7 +1144,8 @@ def handle_ercot(args):
             else:
                 logger.error(f"Invalid ERCOT generation type: {gen_type}")
                 logger.info(
-                    "Available ERCOT generation types: wind, solar, fuel_mix, unplanned_outages"
+                    "Available ERCOT generation types: wind, wind_geo, wind_5min, solar, "
+                    "solar_geo, sced_gen, sced_smne, fuel_mix, unplanned_outages"
                 )
                 return False
 
@@ -1422,7 +1490,7 @@ Examples:
 
     parser.add_argument(
         "--market",
-        choices=["dam", "rtm", "rtbm", "hasp", "rtpd", "ruc", "actual"],
+        choices=["dam", "rtm", "rtd", "rtbm", "hasp", "rtpd", "ruc", "actual"],
         help="Energy market type (rtbm = Real-Time Balancing Market for SPP)",
     )
 
@@ -1526,7 +1594,12 @@ Examples:
             "rt_fuel_type",
             "rt_offered_ecomax",
             "wind",
+            "wind_geo",
+            "wind_5min",
             "solar",
+            "solar_geo",
+            "sced_gen",
+            "sced_smne",
             "fuel_mix",
             "unplanned_outages",
         ],
