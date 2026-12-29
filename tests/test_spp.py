@@ -2242,5 +2242,127 @@ class TestSPPNetworkTimeoutErrors:
         )
 
 
+class TestSPPRenewablesOutagesAndAnnualZip:
+    """Tests for SPP annual ZIP fallback and renewable/outage endpoints."""
+
+    def test_ver_curtailments_from_annual_zip_excludes_monthly_rollup(self, client, monkeypatch):
+        """Test VER curtailments extracts daily CSVs and skips monthly rollup files."""
+        import zipfile
+
+        hdr = (
+            "LocalIntervalEnding,GMTIntervalEnding,"
+            "WindRedispatchCurtailments,SolarRedispatchCurtailments\n"
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "2024/01/VER-Curtailments-20240101.csv",
+                hdr + "01/01/2024 00:05:00,01/01/2024 06:05:00,120.5,0.0\n",
+            )
+            zf.writestr(
+                "2024/01/VER-Curtailments-20240102.csv",
+                hdr + "01/02/2024 00:05:00,01/02/2024 06:05:00,80.0,1.0\n",
+            )
+            zf.writestr(
+                "2024/01/VER-Curtailments-MONTHLY-202401.csv",
+                hdr + "01/01/2024 00:05:00,01/01/2024 06:05:00,99999.0,0.0\n",
+            )
+        zip_bytes = buf.getvalue()
+
+        monkeypatch.setattr(
+            client, "_get_file_bytes", lambda ftp, dt, path, fn: (zip_bytes, ftp, "https")
+        )
+
+        ok = client.get_ver_curtailments(date(2024, 1, 1), date(2024, 1, 1))
+        assert ok is True
+        out = client.config.data_dir / "20240101_to_20240101_SPP_VER_Curtailments.csv"
+        assert out.exists()
+        df = pd.read_csv(out)
+        assert len(df) == 1
+        assert df.loc[0, "WindRedispatchCurtailments"] == 120.5
+
+    def test_generation_outages_and_hourly_capacity_from_annual_zip(self, client, monkeypatch):
+        """Test SPP Capacity_Gen_Outage and Hourly_Gen_Cap_by_Fuel_Type endpoints."""
+        import zipfile
+
+        out_buf = io.BytesIO()
+        with zipfile.ZipFile(out_buf, "w") as zf:
+            zf.writestr(
+                "2024/01/Capacity-Gen-Outage-20240101.csv",
+                "Market Hour, Outaged MW, Solar MW, Wind MW\n"
+                "01/01/2024 00:00:00,1000.0,10.0,250.0\n",
+            )
+            zf.writestr(
+                "2024/01/Capacity-Gen-Outage-20240102.csv",
+                "Market Hour,Outaged MW,Solar MW,Wind MW\n01/02/2024 00:00:00,1100.0,20.0,300.0\n",
+            )
+        cap_buf = io.BytesIO()
+        with zipfile.ZipFile(cap_buf, "w") as zf:
+            zf.writestr(
+                "2024/01/HRLY-GEN-CAP-BY-FUEL-TYPE-20240101.csv",
+                "GMT TIME,Solar,Wind\n2024-01-01T00:00:00Z,500.0,30000.0\n",
+            )
+
+        def fake_get(ftp, dt, path, fn):
+            if dt == "capacity_gen_outage":
+                return out_buf.getvalue(), ftp, "https"
+            return cap_buf.getvalue(), ftp, "https"
+
+        monkeypatch.setattr(client, "_get_file_bytes", fake_get)
+
+        assert client.get_generation_outages(date(2024, 1, 1), date(2024, 1, 2)) is True
+        assert client.get_hourly_generation_capacity(date(2024, 1, 1), date(2024, 1, 1)) is True
+
+        out_df = pd.read_csv(
+            client.config.data_dir / "20240101_to_20240102_SPP_Capacity_Gen_Outage.csv"
+        )
+        cap_df = pd.read_csv(
+            client.config.data_dir / "20240101_to_20240101_SPP_Hourly_Gen_Cap_By_Fuel_Type.csv"
+        )
+        assert list(out_df["Wind MW"]) == [250.0, 300.0]
+        assert cap_df.loc[0, "Wind"] == 30000.0
+
+    def test_generation_mix_filters_date_range(self, client, monkeypatch):
+        """Test SPP historical 5-min GenMix CSV filtering."""
+        csv_bytes = (
+            b"GMT MKT Interval, Solar Market, Solar Self, Wind Market, Wind Self, Load\n"
+            b"2024-01-01T06:05:00Z,0.0,1.0,100.0,6000.0,30000.0\n"
+            b"2024-01-03T06:05:00Z,0.0,2.0,150.0,7000.0,31000.0\n"
+        )
+        monkeypatch.setattr(
+            client, "_get_file_bytes", lambda ftp, dt, path, fn: (csv_bytes, ftp, "https")
+        )
+
+        assert client.get_generation_mix(date(2024, 1, 1), date(2024, 1, 2)) is True
+        out_df = pd.read_csv(client.config.data_dir / "20240101_to_20240102_SPP_Gen_Mix.csv")
+        assert len(out_df) == 1
+        assert out_df.loc[0, "Wind Self"] == 6000.0
+
+    def test_mtrf_falls_back_to_annual_zip_when_daily_missing(self, client, monkeypatch):
+        """Test _get_mtrf falls back to annual ZIP on historical years."""
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "2024/01/01/OP-MTRF-202401010000.csv",
+                "Interval,GMTIntervalEnd,Area,Solar Forecast (MW),Wind Forecast (MW)\n"
+                "01/01/2024 01:00:00,01/01/2024 07:00:00,SPP,0.0,12000.0\n",
+            )
+        zip_bytes = buf.getvalue()
+
+        def fake_get(ftp, dt, path, fn):
+            if fn == "2024.zip":
+                return zip_bytes, ftp, "https"
+            return None, ftp, "https"
+
+        monkeypatch.setattr(client, "_get_file_bytes", fake_get)
+
+        assert client.get_resource_forecast(date(2024, 1, 1), date(2024, 1, 1), "mtrf") is True
+        out_df = pd.read_csv(client.config.data_dir / "20240101_to_20240101_SPP_MTRF.csv")
+        assert len(out_df) == 1
+        assert out_df.loc[0, "Wind Forecast (MW)"] == 12000.0
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

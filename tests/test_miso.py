@@ -977,5 +977,15 @@ def test_get_binding_constraints_includes_interval_filter(client, monkeypatch):
     assert captured["filters"]["interval"] == "5min"
 
 
+def test_miso_config_load_env_fallback(monkeypatch, tmp_path):
+    """Test MISOConfig.load falls back to MISO env vars."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MISO_PRICING_API_KEY", "env-pricing")
+    monkeypatch.setenv("MISO_LGI_API_KEY", "env-lgi")
+    cfg = MISOConfig.load()
+    assert cfg.pricing_api_key == "env-pricing"
+    assert cfg.lgi_api_key == "env-lgi"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

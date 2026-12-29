@@ -1378,5 +1378,13 @@ def test_concurrent_downloads_use_different_filenames(client, monkeypatch):
     assert call_count["count"] == 2
 
 
+def test_pjm_config_load_env_fallback(monkeypatch, tmp_path):
+    """Test PJMConfig.load falls back to PJM_API_KEY env var."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PJM_API_KEY", "env-pjm-key")
+    cfg = PJMConfig.load()
+    assert cfg.api_key == "env-pjm-key"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

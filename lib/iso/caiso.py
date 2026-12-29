@@ -27,6 +27,7 @@ class Market(Enum):
     DAM = "DAM"  # Day-Ahead Market
     HASP = "HASP"  # Hour-Ahead Scheduling Process
     RTM = "RTM"  # Real-Time Market
+    RTD = "RTD"  # Real-Time Dispatch
     RTPD = "RTPD"  # Real-Time Pre-Dispatch
     RUC = "RUC"  # Residual Unit Commitment
     TWO_DA = "2DA"  # Two Day-Ahead
@@ -437,6 +438,123 @@ class CAISOClient:
         csv_path.unlink()
 
         return True
+
+    def get_renewable_forecast(
+        self,
+        market: Market,
+        start_date: date,
+        end_date: date,
+        step_size: int = 1,
+    ) -> bool:
+        """Get separated Wind & Solar forecasts and actuals by trading hub (SLD_REN_FCST).
+
+        Unlike ``ENE_WIND_SOLAR_SUMMARY`` (which aggregates wind and solar together),
+        ``SLD_REN_FCST`` separates ``RENEWABLE_TYPE`` (``Solar``, ``Wind``) across CAISO
+        trading hubs (``NP15``, ``SP15``, ``ZP26``).
+
+        Args:
+            market: ``Market.ACTUAL``, ``Market.DAM``, ``Market.HASP``, ``Market.RTD``
+                (``Market.RTM`` is mapped to ``Market.RTD``).
+            start_date: Inclusive start date.
+            end_date: Exclusive end date.
+            step_size: Number of days per OASIS request.
+        """
+        if market == Market.RTM:
+            market = Market.RTD
+        if market not in {Market.ACTUAL, Market.DAM, Market.HASP, Market.RTD}:
+            logger.error(f"Invalid market for SLD_REN_FCST: {market}")
+            return False
+
+        query_name = "SLD_REN_FCST"
+        csv_path = self.config.raw_dir / f"{query_name}_{market.value}.csv"
+        csv_path.unlink(missing_ok=True)
+
+        current_date = start_date
+        try:
+            while current_date < end_date:
+                step_end = min(current_date + timedelta(days=step_size), end_date)
+                params = self._build_params(
+                    query_name=query_name,
+                    start_date=current_date,
+                    end_date=step_end,
+                    market=market,
+                    version=1,
+                )
+                content = self._make_request(params)
+                if not content:
+                    return False
+
+                xml_path = self._extract_zip(content, query_name)
+                if not xml_path:
+                    return False
+
+                if not self._xml_to_csv(xml_path, csv_path, report_version=ReportVersion.V1):
+                    return False
+
+                current_date = step_end
+
+            if not csv_path.exists() or csv_path.stat().st_size == 0:
+                logger.error("No SLD_REN_FCST data was downloaded")
+                return False
+
+            self._process_csv(csv_path, self.config.data_dir, separate_by_item=False)
+            return True
+        finally:
+            csv_path.unlink(missing_ok=True)
+
+    def get_production_and_curtailments(
+        self,
+        year: int,
+        timeout: Optional[int] = None,
+    ) -> bool:
+        """Download CAISO annual 5-minute Production and Curtailments Excel workbook.
+
+        CAISO uses two filename conventions across years:
+          - ``production-and-curtailments-data-{year}.xlsx`` (2024+)
+          - ``productionandcurtailmentsdata_{year}.xlsx`` (2022-2023)
+        """
+        base = "https://www.caiso.com/documents"
+        candidates = [
+            f"{base}/production-and-curtailments-data-{year}.xlsx",
+            f"{base}/productionandcurtailmentsdata_{year}.xlsx",
+        ]
+        out_path = self.config.data_dir / f"production_and_curtailments_{year}.xlsx"
+
+        for url in candidates:
+            try:
+                r = self.session.get(
+                    url,
+                    timeout=(timeout or max(self.config.timeout, 60)),
+                    headers={"User-Agent": "iso-dart/2.0 (+https://github.com/llnl/ISO-DART)"},
+                )
+                if r.status_code == 200 and self._is_xlsx_bytes(r.content):
+                    out_path.write_bytes(r.content)
+                    logger.info(f"Saved: {out_path} (source: {url})")
+                    return True
+            except requests.RequestException as e:
+                logger.warning(f"Request error for {url}: {e}")
+
+        logger.error(f"Could not download CAISO Production & Curtailments workbook for {year}")
+        return False
+
+    def get_monthly_curtailments(self, timeout: Optional[int] = None) -> bool:
+        """Download CAISO monthly wind and solar curtailment summary CSV (2014-present)."""
+        url = "https://www.caiso.com/content/charts/curtailments-monthly.csv"
+        out_path = self.config.data_dir / "caiso_curtailments_monthly.csv"
+        try:
+            r = self.session.get(
+                url,
+                timeout=(timeout or self.config.timeout),
+                headers={"User-Agent": "iso-dart/2.0 (+https://github.com/llnl/ISO-DART)"},
+            )
+            if r.status_code == 200 and r.content:
+                out_path.write_bytes(r.content)
+                logger.info(f"Saved: {out_path} (source: {url})")
+                return True
+            logger.warning(f"Request failed ({r.status_code}) for {url}")
+        except requests.RequestException as e:
+            logger.error(f"Request error for {url}: {e}")
+        return False
 
     def get_ghg_allowance_prices(
         self, start_date: date, end_date: date, step_size: int = 1

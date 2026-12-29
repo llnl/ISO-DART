@@ -173,6 +173,37 @@ class MISOConfig:
         return cls(**kwargs)
 
     @classmethod
+    def from_env(cls) -> "MISOConfig":
+        """Load MISO configuration from environment variables."""
+        kwargs: Dict[str, Any] = {}
+        if os.getenv("MISO_PRICING_API_KEY"):
+            kwargs["pricing_api_key"] = os.getenv("MISO_PRICING_API_KEY")
+        if os.getenv("MISO_LGI_API_KEY"):
+            kwargs["lgi_api_key"] = os.getenv("MISO_LGI_API_KEY")
+        if os.getenv("MISO_DATA_DIR"):
+            kwargs["data_dir"] = Path(os.environ["MISO_DATA_DIR"])
+        return cls(**kwargs)
+
+    @classmethod
+    def load(cls, config_path: Optional[Path] = None) -> "MISOConfig":
+        """Load configuration from INI file with environment-variable fallback."""
+        ini_cfg = cls.from_ini_file(config_path)
+        env_cfg = cls.from_env()
+        return cls(
+            pricing_base_url=ini_cfg.pricing_base_url,
+            lgi_base_url=ini_cfg.lgi_base_url,
+            pricing_api_key=ini_cfg.pricing_api_key or env_cfg.pricing_api_key,
+            lgi_api_key=ini_cfg.lgi_api_key or env_cfg.lgi_api_key,
+            data_dir=(
+                ini_cfg.data_dir if ini_cfg.data_dir != Path("data/MISO") else env_cfg.data_dir
+            ),
+            max_retries=ini_cfg.max_retries,
+            retry_delay=ini_cfg.retry_delay,
+            timeout=ini_cfg.timeout,
+            rate_limit_delay=ini_cfg.rate_limit_delay,
+        )
+
+    @classmethod
     def create_template_ini(cls, output_path: Path = Path("user_config.ini")):
         """
         Create a template INI file for users to fill in.

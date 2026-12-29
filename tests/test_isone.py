@@ -599,5 +599,56 @@ def test_from_ini_file_returns_default_when_isone_section_missing(monkeypatch, t
     assert cfg == ISONEConfig()
 
 
+def test_get_fuel_mix_and_renewable_forecasts(tmp_path):
+    cfg = ISONEConfig(username="u", password="p", data_dir=tmp_path)
+    c = ISONEClient(cfg)
+    fake = FakeSession(
+        [
+            FakeResponse(
+                json_obj={"GenFuelMixes": {"GenFuelMix": [{"FuelCategory": "Wind", "GenMw": 500}]}}
+            ),
+            FakeResponse(
+                json_obj={"GenFuelMixes": {"GenFuelMix": [{"FuelCategory": "Solar", "GenMw": 300}]}}
+            ),
+            FakeResponse(json_obj={"SevenDayWindForecasts": {"SevenDayWindForecast": []}}),
+            FakeResponse(json_obj={"SevenDaySolarForecasts": {"SevenDaySolarForecast": []}}),
+        ]
+    )
+    c.session = fake
+
+    p1 = c.get_fuel_mix("2024-06-15", "2024-06-16")
+    p2 = c.get_fuel_mix("2024-06-15", "2024-06-16", fuel_category_rollup="Renewables")
+    p3 = c.get_wind_power_forecast("2024-06-15", "2024-06-16")
+    p4 = c.get_solar_power_forecast("2024-06-15", "2024-06-16")
+
+    assert len(p1) == 1 and p1[0].exists()
+    assert len(p2) == 1 and p2[0].name == "20240615_renewables.json"
+    assert len(p3) == 1 and p3[0].exists()
+    assert len(p4) == 1 and p4[0].exists()
+    assert fake.calls[0]["url"].endswith("/genfuelmix/day/20240615.json")
+    assert fake.calls[1]["url"].endswith(
+        "/genfuelmix/day/20240615/fuelCategoryRollup/Renewables.json"
+    )
+    assert fake.calls[2]["url"].endswith("/sevendaywindpowerforecast/day/20240615.json")
+    assert fake.calls[3]["url"].endswith("/sevendaysolarpowerforecast/day/20240615.json")
+
+
+def test_request_json_backs_off_on_429(monkeypatch, tmp_path):
+    slept = []
+    monkeypatch.setattr(isone.time, "sleep", lambda s: slept.append(s))
+    cfg = ISONEConfig(
+        username="u", password="p", data_dir=tmp_path, max_retries=2, retry_backoff_s=1.0
+    )
+    c = ISONEClient(cfg)
+    c.session = FakeSession(
+        [
+            FakeResponse(status_code=429),
+            FakeResponse(status_code=200, json_obj={"ok": True}),
+        ]
+    )
+    assert c._request_json("genfuelmix/day/20240615") == {"ok": True}
+    assert slept and slept[0] >= 60.0
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

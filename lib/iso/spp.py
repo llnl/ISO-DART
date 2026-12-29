@@ -13,6 +13,8 @@ from pathlib import Path
 import logging
 import ftplib
 import io
+import re
+import zipfile
 import pandas as pd
 import requests
 from urllib.parse import quote
@@ -66,6 +68,12 @@ class SPPDataType(Enum):
     # Virtual Clearing
     DA_VIRTUAL_CLEARING = "da_virtual_clearing"
 
+    # Renewable Curtailments, Fuel Mix & Outages
+    VER_CURTAILMENTS = "ver_curtailments"
+    GEN_MIX = "gen_mix"
+    CAPACITY_GEN_OUTAGE = "capacity_gen_outage"
+    HOURLY_GEN_CAP_BY_FUEL_TYPE = "hourly_gen_cap_by_fuel_type"
+
 
 @dataclass
 class SPPConfig:
@@ -108,6 +116,10 @@ class SPPConfig:
                 "strf": ["shortterm-resource-forecast"],
                 "da_market_clearing": ["market-clearing"],
                 "da_virtual_clearing": ["virtual-clearing-by-moa"],
+                "ver_curtailments": ["ver-curtailments"],
+                "gen_mix": ["generation-mix-historical"],
+                "capacity_gen_outage": ["capacity-of-generation-on-outage"],
+                "hourly_gen_cap_by_fuel_type": ["hourly-generation-capacity-by-fuel-type"],
             }
 
 
@@ -355,6 +367,54 @@ class SPPClient:
                 logger.debug(f"Portal download error for {url}: {e}")
 
         return None
+
+    def _download_annual_zip_csvs(
+        self,
+        ftp: Optional[ftplib.FTP],
+        data_type: str,
+        ftp_base_dir: str,
+        year: int,
+        start_date: date,
+        end_date: date,
+        filename_regex: str,
+    ) -> tuple[List[pd.DataFrame], Optional[ftplib.FTP]]:
+        """Download SPP's annual archive ``/{year}/{year}.zip`` and parse CSVs in date range.
+
+        SPP packs completed historical years into a single ``{year}.zip`` archive and removes
+        the unpacked daily/hourly folders. This helper tries the HTTPS Portal first and falls
+        back to FTP, extracting only CSV members matching ``filename_regex`` whose embedded
+        ``YYYYMMDD`` date falls within ``[start_date, end_date]``.
+        """
+        ftp_path = f"{ftp_base_dir}/{year}"
+        zip_name = f"{year}.zip"
+        content, ftp, _ = self._get_file_bytes(ftp, data_type, ftp_path, zip_name)
+        if not content:
+            return [], ftp
+
+        pattern = re.compile(filename_regex, re.IGNORECASE)
+        dfs: List[pd.DataFrame] = []
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                for member in sorted(zf.namelist()):
+                    basename = Path(member).name
+                    match = pattern.search(basename)
+                    if not match:
+                        continue
+                    file_date = datetime.strptime(match.group(1), "%Y%m%d").date()
+                    if not (start_date <= file_date <= end_date):
+                        continue
+                    try:
+                        with zf.open(member) as handle:
+                            member_df = pd.read_csv(handle)
+                            member_df.columns = [str(c).strip() for c in member_df.columns]
+                            dfs.append(member_df)
+                    except Exception as e:
+                        logger.debug(f"Error parsing {member} from {zip_name}: {e}")
+        except zipfile.BadZipFile:
+            logger.error(f"Invalid ZIP archive received for {data_type}/{year}")
+            return [], ftp
+
+        return dfs, ftp
 
     def _get_file_bytes(
         self,
@@ -802,6 +862,7 @@ class SPPClient:
         try:
             date_list = pd.date_range(start_date, end_date, freq="D")
             all_data = []
+            missing_dates: List[date] = []
 
             for current_date in date_list:
                 ftp_path, filename = self._get_ftp_path("fuel_on_margin", current_date.date())
@@ -815,6 +876,22 @@ class SPPClient:
                         all_data.append(df)
                     except Exception as e:
                         logger.warning(f"Error parsing fuel data: {e}")
+                else:
+                    missing_dates.append(current_date.date())
+
+            if missing_dates:
+                for yr in sorted({d.year for d in missing_dates}):
+                    yr_dates = [d for d in missing_dates if d.year == yr]
+                    zip_dfs, ftp = self._download_annual_zip_csvs(
+                        ftp,
+                        data_type,
+                        "Markets/RTBM/FuelOnMargin",
+                        yr,
+                        min(yr_dates),
+                        max(yr_dates),
+                        r"FUEL-ON-MARGIN-(\d{8})\d*\.csv$",
+                    )
+                    all_data.extend(zip_dfs)
 
             if not all_data:
                 logger.warning("No fuel on margin data retrieved")
@@ -833,11 +910,6 @@ class SPPClient:
         finally:
             if ftp is not None:
                 ftp.quit()
-
-    from datetime import date
-    from typing import Optional
-    import ftplib
-    import pandas as pd
 
     def get_load_forecast(
         self, start_date: date, end_date: date, forecast_type: str = "stlf"
@@ -1094,6 +1166,7 @@ class SPPClient:
             all_data = []
             total_files = 0
             successful_files = 0
+            missing_dates: List[date] = []
 
             for current_date in date_list:
                 year = current_date.strftime("%Y")
@@ -1123,6 +1196,9 @@ class SPPClient:
                             logger.debug(f"Error parsing {filename}: {e}")
                     else:
                         logger.debug(f"File not found: {filename}")
+                        if hour == 0:
+                            # If hour 00 is missing on a historical year, defer to annual ZIP
+                            break
 
                 if day_data:
                     day_combined = pd.concat(day_data, ignore_index=True)
@@ -1130,6 +1206,22 @@ class SPPClient:
                     logger.info(
                         f"✓ Processed {len(day_data)}/24 MTRF files for {current_date.date()}"
                     )
+                else:
+                    missing_dates.append(current_date.date())
+
+            if missing_dates:
+                for yr in sorted({d.year for d in missing_dates}):
+                    yr_dates = [d for d in missing_dates if d.year == yr]
+                    zip_dfs, ftp = self._download_annual_zip_csvs(
+                        ftp,
+                        data_type,
+                        "Operational_Data/MTRF",
+                        yr,
+                        min(yr_dates),
+                        max(yr_dates),
+                        r"OP-MTRF-(\d{8})\d{4}\.csv$",
+                    )
+                    all_data.extend(zip_dfs)
 
             if not all_data:
                 logger.error("No MTRF data retrieved")
@@ -1355,6 +1447,164 @@ class SPPClient:
             if ftp is not None:
                 ftp.quit()
 
+    def _fetch_daily_operational_csvs(
+        self,
+        ftp: Optional[ftplib.FTP],
+        data_type: str,
+        ftp_base_dir: str,
+        file_prefix: str,
+        dates: List[date],
+    ) -> tuple[List[pd.DataFrame], Optional[ftplib.FTP]]:
+        """Download individual daily operational CSVs for a list of dates."""
+        dfs: List[pd.DataFrame] = []
+        for current_date in dates:
+            date_str = current_date.strftime("%Y%m%d")
+            ftp_path = f"{ftp_base_dir}/{current_date.strftime('%Y')}/{current_date.strftime('%m')}"
+            filename = f"{file_prefix}-{date_str}.csv"
+            content, ftp, _ = self._get_file_bytes(ftp, data_type, ftp_path, filename)
+            if not content:
+                continue
+            try:
+                dfs.append(pd.read_csv(io.BytesIO(content)))
+            except Exception as e:
+                logger.warning(f"Error parsing {filename}: {e}")
+        return dfs, ftp
+
+    def _get_daily_or_annual_operational(
+        self,
+        data_type: str,
+        ftp_base_dir: str,
+        file_prefix: str,
+        output_suffix: str,
+        start_date: date,
+        end_date: date,
+    ) -> bool:
+        """Download SPP daily operational CSVs with automatic annual-ZIP fallback."""
+        ftp: Optional[ftplib.FTP] = None
+        if not self.config.prefer_https:
+            ftp = self._connect_ftp()
+            if not ftp:
+                return False
+
+        try:
+            date_list = pd.date_range(start_date, end_date, freq="D")
+            all_data: List[pd.DataFrame] = []
+            years = sorted({d.year for d in date_list})
+            member_pattern = rf"{re.escape(file_prefix)}-(\d{{8}})\.csv$"
+
+            for yr in years:
+                yr_dates = [d.date() for d in date_list if d.year == yr]
+                yr_start, yr_end = min(yr_dates), max(yr_dates)
+
+                # For completed past years (or multi-day spans), try the annual archive first
+                zip_dfs, ftp = self._download_annual_zip_csvs(
+                    ftp, data_type, ftp_base_dir, yr, yr_start, yr_end, member_pattern
+                )
+                if zip_dfs:
+                    all_data.extend(zip_dfs)
+                    continue
+
+                # Fall back to individual daily CSVs (used for the current active year)
+                daily_dfs, ftp = self._fetch_daily_operational_csvs(
+                    ftp, data_type, ftp_base_dir, file_prefix, yr_dates
+                )
+                all_data.extend(daily_dfs)
+
+            if not all_data:
+                logger.warning(f"No {data_type} data retrieved")
+                return False
+
+            combined_df = pd.concat(all_data, ignore_index=True)
+            date_span = f"{start_date.strftime('%Y%m%d')}_to_{end_date.strftime('%Y%m%d')}"
+            output_file = self.config.data_dir / f"{date_span}_{output_suffix}.csv"
+            combined_df.to_csv(output_file, index=False)
+            logger.info(f"Saved {data_type} to {output_file}")
+            return True
+        finally:
+            if ftp is not None:
+                ftp.quit()
+
+    def get_ver_curtailments(self, start_date: date, end_date: date) -> bool:
+        """Get 5-minute Variable Energy Resource (Wind & Solar) curtailments (2019–present)."""
+        logger.info(f"Downloading SPP VER Curtailments from {start_date} to {end_date}")
+        return self._get_daily_or_annual_operational(
+            data_type="ver_curtailments",
+            ftp_base_dir="Operational_Data/VER_Curtailments",
+            file_prefix="VER-Curtailments",
+            output_suffix="SPP_VER_Curtailments",
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    def get_generation_outages(self, start_date: date, end_date: date) -> bool:
+        """Get hourly Generation Outage Capacity by fuel type (2019–present)."""
+        logger.info(f"Downloading SPP Generation Outages from {start_date} to {end_date}")
+        return self._get_daily_or_annual_operational(
+            data_type="capacity_gen_outage",
+            ftp_base_dir="Operational_Data/Capacity_Gen_Outage",
+            file_prefix="Capacity-Gen-Outage",
+            output_suffix="SPP_Capacity_Gen_Outage",
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    def get_hourly_generation_capacity(self, start_date: date, end_date: date) -> bool:
+        """Get hourly Generation Capacity by fuel type including Wind & Solar (2020–present)."""
+        logger.info(f"Downloading SPP Hourly Generation Capacity from {start_date} to {end_date}")
+        return self._get_daily_or_annual_operational(
+            data_type="hourly_gen_cap_by_fuel_type",
+            ftp_base_dir="Operational_Data/Hourly_Gen_Cap_by_Fuel_Type",
+            file_prefix="HRLY-GEN-CAP-BY-FUEL-TYPE",
+            output_suffix="SPP_Hourly_Gen_Cap_By_Fuel_Type",
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    def get_generation_mix(self, start_date: date, end_date: date) -> bool:
+        """Get 5-minute historical Generation Mix by fuel type (2020–present)."""
+        data_type = "gen_mix"
+        logger.info(f"Downloading SPP Generation Mix from {start_date} to {end_date}")
+
+        ftp: Optional[ftplib.FTP] = None
+        if not self.config.prefer_https:
+            ftp = self._connect_ftp()
+            if not ftp:
+                return False
+
+        try:
+            years = list(range(start_date.year, end_date.year + 1))
+            all_data: List[pd.DataFrame] = []
+            for yr in years:
+                filename = f"GenMix_{yr}.csv"
+                content, ftp, _ = self._get_file_bytes(
+                    ftp, data_type, "Operational_Data/GEN_MIX", filename
+                )
+                if not content:
+                    logger.warning(f"No generation mix file found for {yr}")
+                    continue
+                df = pd.read_csv(io.BytesIO(content))
+                df.columns = [c.strip() for c in df.columns]
+                time_col = df.columns[0]
+                ts = pd.to_datetime(df[time_col], utc=True, errors="coerce")
+                mask = (ts.dt.date >= start_date) & (ts.dt.date <= end_date)
+                filtered = df.loc[mask]
+                if not filtered.empty:
+                    all_data.append(filtered)
+
+            if not all_data:
+                logger.warning("No generation mix data retrieved")
+                return False
+
+            combined_df = pd.concat(all_data, ignore_index=True)
+            date_span = f"{start_date.strftime('%Y%m%d')}_to_{end_date.strftime('%Y%m%d')}"
+            output_file = self.config.data_dir / f"{date_span}_SPP_Gen_Mix.csv"
+            combined_df.to_csv(output_file, index=False)
+            logger.info(f"Saved generation mix to {output_file}")
+            return True
+        finally:
+            if ftp is not None:
+                ftp.quit()
+
     def cleanup(self):
         """Clean up temporary files."""
         import shutil
@@ -1406,6 +1656,12 @@ def get_spp_available_data_types() -> Dict[str, List[str]]:
         "market_clearing": [
             "DA Market Clearing",
             "DA Virtual Clearing by MOA",
+        ],
+        "renewables_and_outages": [
+            "VER Curtailments (5-min Wind & Solar)",
+            "Historical Generation Mix (5-min by Fuel)",
+            "Capacity of Generation on Outage (Hourly by Fuel)",
+            "Hourly Generation Capacity by Fuel Type",
         ],
     }
 
@@ -1515,6 +1771,39 @@ def get_spp_data_columns() -> Dict[str, List[str]]:
             "Reserve_Type",
             "Requirement_MW",
             "Cleared_MW",
+        ],
+        "ver_curtailments": [
+            "LocalIntervalEnding",
+            "GMTIntervalEnding",
+            "WindRedispatchCurtailments",
+            "WindManualCurtailments",
+            "WindCurtailedForEnergy",
+            "SolarRedispatchCurtailments",
+            "SolarManualCurtailments",
+            "SolarCurtailedForEnergy",
+        ],
+        "gen_mix": [
+            "GMT MKT Interval",
+            "Solar Market",
+            "Solar Self",
+            "Wind Market",
+            "Wind Self",
+            "Hydro Market",
+            "Hydro Self",
+            "Load",
+        ],
+        "capacity_gen_outage": [
+            "Market Hour",
+            "Outaged MW",
+            "Hydro MW",
+            "Solar MW",
+            "Wind MW",
+        ],
+        "hourly_gen_cap_by_fuel_type": [
+            "GMT TIME",
+            "Hydro",
+            "Solar",
+            "Wind",
         ],
     }
     # Expand to concrete data types

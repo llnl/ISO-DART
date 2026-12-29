@@ -3069,11 +3069,57 @@ def test_get_wind_power_production(client, monkeypatch):
 
     result = client.get_wind_power_production(date(2025, 8, 1), date(2025, 8, 2))
 
-    assert called_args["report_path"] == "np4-732-cd/wind_power_production_hourly_averaged_actual"
+    assert called_args["report_path"] == "np4-732-cd/wpp_hrly_avrg_actl_fcast"
     assert called_args["kwargs"]["from_param"] == "deliveryDateFrom"
     assert called_args["kwargs"]["to_param"] == "deliveryDateTo"
     assert called_args["kwargs"]["param_format"] == "date"
     assert result["data"][0]["generation"] == 1500
+
+
+def test_get_wind_power_production_by_geo(client, monkeypatch):
+    """Test get_wind_power_production_by_geo calls NP4-742-CD."""
+    called_args = {}
+
+    def fake_get_report_by_timerange(report_path, **kwargs):
+        called_args["report_path"] = report_path
+        called_args["kwargs"] = kwargs
+        return report_payload([{"deliveryDate": "2025-08-01", "genSystemWide": 12000}])
+
+    monkeypatch.setattr(client, "get_report_by_timerange", fake_get_report_by_timerange)
+
+    result = client.get_wind_power_production_by_geo(date(2025, 8, 1), date(2025, 8, 2))
+
+    assert called_args["report_path"] == "np4-742-cd/wpp_hrly_actual_fcast_geo"
+    assert called_args["kwargs"]["from_param"] == "deliveryDateFrom"
+    assert called_args["kwargs"]["to_param"] == "deliveryDateTo"
+    assert result["data"][0]["genSystemWide"] == 12000
+
+
+def test_get_wind_power_production_5min(client, monkeypatch):
+    """Test get_wind_power_production_5min calls NP4-733-CD and NP4-743-CD."""
+    called_paths = []
+
+    def fake_get_report_by_timerange(report_path, **kwargs):
+        called_paths.append((report_path, kwargs["from_param"], kwargs["param_format"]))
+        return report_payload([{"genSystemWide": 11500}])
+
+    monkeypatch.setattr(client, "get_report_by_timerange", fake_get_report_by_timerange)
+
+    start_dt = datetime(2025, 8, 1, 0, 0, 0)
+    end_dt = datetime(2025, 8, 1, 1, 0, 0)
+    client.get_wind_power_production_5min(start_dt, end_dt, by_geo=False)
+    client.get_wind_power_production_5min(start_dt, end_dt, by_geo=True)
+
+    assert called_paths[0] == (
+        "np4-733-cd/wpp_actual_5min_avg_values",
+        "intervalEndingFrom",
+        "timestamp",
+    )
+    assert called_paths[1] == (
+        "np4-743-cd/wpp_actual_5min_avg_values_geo",
+        "intervalEndingFrom",
+        "timestamp",
+    )
 
 
 def test_get_solar_power_production(client, monkeypatch):
@@ -3089,11 +3135,87 @@ def test_get_solar_power_production(client, monkeypatch):
 
     result = client.get_solar_power_production(date(2025, 8, 1), date(2025, 8, 2))
 
-    assert called_args["report_path"] == "np4-737-cd/solar_power_production_hourly_averaged_actual"
+    assert called_args["report_path"] == "np4-737-cd/spp_hrly_avrg_actl_fcast"
     assert called_args["kwargs"]["from_param"] == "deliveryDateFrom"
     assert called_args["kwargs"]["to_param"] == "deliveryDateTo"
     assert called_args["kwargs"]["param_format"] == "date"
     assert result["data"][0]["generation"] == 800
+
+
+def test_get_solar_power_production_by_geo(client, monkeypatch):
+    """Test get_solar_power_production_by_geo calls NP4-745-CD."""
+    called_args = {}
+
+    def fake_get_report_by_timerange(report_path, **kwargs):
+        called_args["report_path"] = report_path
+        called_args["kwargs"] = kwargs
+        return report_payload([{"deliveryDate": "2025-08-01", "genSystemWide": 9500}])
+
+    monkeypatch.setattr(client, "get_report_by_timerange", fake_get_report_by_timerange)
+
+    result = client.get_solar_power_production_by_geo(date(2025, 8, 1), date(2025, 8, 2))
+
+    assert called_args["report_path"] == "np4-745-cd/spp_hrly_actual_fcast_geo"
+    assert called_args["kwargs"]["from_param"] == "deliveryDateFrom"
+    assert result["data"][0]["genSystemWide"] == 9500
+
+
+def test_get_sced_gen_resource_data(client, monkeypatch):
+    """Test 60-day SCED generation resource data endpoint and filters."""
+    called_args = {}
+
+    def fake_get_report_by_timerange(report_path, **kwargs):
+        called_args["report_path"] = report_path
+        called_args["kwargs"] = kwargs
+        return report_payload([{"resourceName": "WIND_1", "resourceType": "WIND"}])
+
+    monkeypatch.setattr(client, "get_report_by_timerange", fake_get_report_by_timerange)
+
+    start_dt = datetime(2025, 8, 1, 0, 0, 0)
+    end_dt = datetime(2025, 8, 1, 1, 0, 0)
+    result = client.get_sced_gen_resource_data(
+        start_dt, end_dt, resource_name="WIND_1", resource_type="WIND"
+    )
+
+    assert called_args["report_path"] == "np3-965-er/60_sced_gen_res_data"
+    assert called_args["kwargs"]["from_param"] == "SCEDTimestampFrom"
+    assert called_args["kwargs"]["params"]["resourceName"] == "WIND_1"
+    assert called_args["kwargs"]["params"]["resourceType"] == "WIND"
+    assert result["data"][0]["resourceType"] == "WIND"
+
+
+def test_get_sced_smne_gen_resource(client, monkeypatch):
+    """Test 60-day SCED SMNE generation endpoint."""
+    called_args = {}
+
+    def fake_get_report_by_timerange(report_path, **kwargs):
+        called_args["report_path"] = report_path
+        called_args["kwargs"] = kwargs
+        return report_payload([{"resourceCode": "PV_1", "intervalValue": 25.0}])
+
+    monkeypatch.setattr(client, "get_report_by_timerange", fake_get_report_by_timerange)
+
+    start_dt = datetime(2025, 8, 1, 0, 0, 0)
+    end_dt = datetime(2025, 8, 1, 1, 0, 0)
+    result = client.get_sced_smne_gen_resource(start_dt, end_dt, resource_code="PV_1")
+
+    assert called_args["report_path"] == "np3-965-er/60_sced_smne_gen_res"
+    assert called_args["kwargs"]["from_param"] == "intervalTimeFrom"
+    assert called_args["kwargs"]["params"]["resourceCode"] == "PV_1"
+    assert result["data"][0]["intervalValue"] == 25.0
+
+
+def test_ercot_config_load_env_fallback(monkeypatch, tmp_path):
+    """Test ERCOTConfig.load falls back to environment variables."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ERCOT_API_KEY", "env-key")
+    monkeypatch.setenv("ERCOT_USERNAME", "env-user")
+    monkeypatch.setenv("ERCOT_PASSWORD", "env-pass")
+
+    cfg = ERCOTConfig.load()
+    assert cfg.api_key == "env-key"
+    assert cfg.username == "env-user"
+    assert cfg.password == "env-pass"
 
 
 def test_get_fuel_mix(client, monkeypatch):
@@ -3165,7 +3287,7 @@ def test_get_actual_system_lambda(client, monkeypatch):
     end_dt = datetime(2025, 8, 1, 23, 59, 59)
     result = client.get_actual_system_lambda(start_dt, end_dt)
 
-    assert called_args["report_path"] == "np6-905-cd/actual_system_lambda"
+    assert called_args["report_path"] == "np6-322-cd/sced_system_lambda"
     assert called_args["kwargs"]["from_param"] == "SCEDTimestampFrom"
     assert called_args["kwargs"]["to_param"] == "SCEDTimestampTo"
     assert called_args["kwargs"]["param_format"] == "timestamp"
@@ -3187,7 +3309,7 @@ def test_get_system_wide_actual_load_vs_forecast(client, monkeypatch):
 
     result = client.get_system_wide_actual_load_vs_forecast(date(2025, 8, 1), date(2025, 8, 2))
 
-    assert called_args["report_path"] == "np6-346-cd/system_wide_actual_load_vs_forecast"
+    assert called_args["report_path"] == "gen-55-cd/hrly_rt_load_fcast_actual"
     assert called_args["kwargs"]["from_param"] == "deliveryDateFrom"
     assert called_args["kwargs"]["to_param"] == "deliveryDateTo"
     assert called_args["kwargs"]["param_format"] == "date"
@@ -4147,7 +4269,7 @@ def test_get_sced_binding_transmission_constraints(client, monkeypatch):
     end_dt = datetime(2025, 8, 1, 23, 59, 59)
     result = client.get_sced_binding_transmission_constraints(start_dt, end_dt)
 
-    assert called_args["report_path"] == "np6-86-cd/sced_shadow_prices_binding_tx_constraints"
+    assert called_args["report_path"] == "np6-86-cd/shdw_prices_bnd_trns_const"
     assert called_args["kwargs"]["from_param"] == "SCEDTimestampFrom"
     assert called_args["kwargs"]["to_param"] == "SCEDTimestampTo"
     assert called_args["kwargs"]["param_format"] == "timestamp"
