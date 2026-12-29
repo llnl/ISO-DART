@@ -1003,6 +1003,9 @@
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_ancillary_services_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_ancillary_services_prices()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_fuel_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_fuel_prices()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_wind_solar_summary"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_wind_solar_summary()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_renewable_forecast"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_renewable_forecast()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_production_and_curtailments"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_production_and_curtailments()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_monthly_curtailments"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_monthly_curtailments()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_ghg_allowance_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_ghg_allowance_prices()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_intertie_constraint_shadow_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_intertie_constraint_shadow_prices()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_transmission_interface_usage"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_transmission_interface_usage()</span></code></a></li>
@@ -1072,6 +1075,9 @@
 <li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_ancillary_services_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_ancillary_services_prices()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_fuel_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_fuel_prices()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_wind_solar_summary"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_wind_solar_summary()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_renewable_forecast"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_renewable_forecast()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_production_and_curtailments"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_production_and_curtailments()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_monthly_curtailments"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_monthly_curtailments()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_ghg_allowance_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_ghg_allowance_prices()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_intertie_constraint_shadow_prices"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_intertie_constraint_shadow_prices()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#lib.iso.caiso.CAISOClient.get_transmission_interface_usage"><code class="docutils literal notranslate"><span class="pre">CAISOClient.get_transmission_interface_usage()</span></code></a></li>
@@ -1112,6 +1118,7 @@
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.DAM"><code class="docutils literal notranslate"><span class="pre">Market.DAM</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.HASP"><code class="docutils literal notranslate"><span class="pre">Market.HASP</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.RTM"><code class="docutils literal notranslate"><span class="pre">Market.RTM</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.RTD"><code class="docutils literal notranslate"><span class="pre">Market.RTD</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.RTPD"><code class="docutils literal notranslate"><span class="pre">Market.RTPD</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.RUC"><code class="docutils literal notranslate"><span class="pre">Market.RUC</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#lib.iso.caiso.Market.TWO_DA"><code class="docutils literal notranslate"><span class="pre">Market.TWO_DA</span></code></a></li>
@@ -1306,6 +1313,49 @@
 <dt class="sig sig-object py" id="lib.iso.caiso.CAISOClient.get_wind_solar_summary">
 <span class="sig-name descname"><span class="pre">get_wind_solar_summary</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">start_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/lib/iso/caiso.html#CAISOClient.get_wind_solar_summary"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#lib.iso.caiso.CAISOClient.get_wind_solar_summary" title="Link to this definition"></a></dt>
 <dd><p>Get wind and solar generation summary.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="lib.iso.caiso.CAISOClient.get_renewable_forecast">
+<span class="sig-name descname"><span class="pre">get_renewable_forecast</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">market</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/lib/iso/caiso.html#CAISOClient.get_renewable_forecast"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#lib.iso.caiso.CAISOClient.get_renewable_forecast" title="Link to this definition"></a></dt>
+<dd><p>Get separated Wind &amp; Solar forecasts and actuals by trading hub (SLD_REN_FCST).</p>
+<p>Unlike <code class="docutils literal notranslate"><span class="pre">ENE_WIND_SOLAR_SUMMARY</span></code> (which aggregates wind and solar together),
+<code class="docutils literal notranslate"><span class="pre">SLD_REN_FCST</span></code> separates <code class="docutils literal notranslate"><span class="pre">RENEWABLE_TYPE</span></code> (<code class="docutils literal notranslate"><span class="pre">Solar</span></code>, <code class="docutils literal notranslate"><span class="pre">Wind</span></code>) across CAISO
+trading hubs (<code class="docutils literal notranslate"><span class="pre">NP15</span></code>, <code class="docutils literal notranslate"><span class="pre">SP15</span></code>, <code class="docutils literal notranslate"><span class="pre">ZP26</span></code>).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>market</strong> (<a class="reference internal" href="#lib.iso.caiso.Market" title="lib.iso.caiso.Market"><em>Market</em></a>) – <code class="docutils literal notranslate"><span class="pre">Market.ACTUAL</span></code>, <code class="docutils literal notranslate"><span class="pre">Market.DAM</span></code>, <code class="docutils literal notranslate"><span class="pre">Market.HASP</span></code>, <code class="docutils literal notranslate"><span class="pre">Market.RTD</span></code>
+(<code class="docutils literal notranslate"><span class="pre">Market.RTM</span></code> is mapped to <code class="docutils literal notranslate"><span class="pre">Market.RTD</span></code>).</p></li>
+<li><p><strong>start_date</strong> (<a class="reference external" href="https://docs.python.org/3/library/datetime.html#datetime.date" title="(in Python v3.15)"><em>date</em></a>) – Inclusive start date.</p></li>
+<li><p><strong>end_date</strong> (<a class="reference external" href="https://docs.python.org/3/library/datetime.html#datetime.date" title="(in Python v3.15)"><em>date</em></a>) – Exclusive end date.</p></li>
+<li><p><strong>step_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Number of days per OASIS request.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="lib.iso.caiso.CAISOClient.get_production_and_curtailments">
+<span class="sig-name descname"><span class="pre">get_production_and_curtailments</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">year</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/lib/iso/caiso.html#CAISOClient.get_production_and_curtailments"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#lib.iso.caiso.CAISOClient.get_production_and_curtailments" title="Link to this definition"></a></dt>
+<dd><p>Download CAISO annual 5-minute Production and Curtailments Excel workbook.</p>
+<dl class="simple">
+<dt>CAISO uses two filename conventions across years:</dt><dd><ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">production-and-curtailments-data-{year}.xlsx</span></code> (2024+)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">productionandcurtailmentsdata_{year}.xlsx</span></code> (2022-2023)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="lib.iso.caiso.CAISOClient.get_monthly_curtailments">
+<span class="sig-name descname"><span class="pre">get_monthly_curtailments</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/lib/iso/caiso.html#CAISOClient.get_monthly_curtailments"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#lib.iso.caiso.CAISOClient.get_monthly_curtailments" title="Link to this definition"></a></dt>
+<dd><p>Download CAISO monthly wind and solar curtailment summary CSV (2014-present).</p>
 <dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -1600,6 +1650,11 @@ otherwise False.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="lib.iso.caiso.Market.RTM">
 <span class="sig-name descname"><span class="pre">RTM</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'RTM'</span></em><a class="headerlink" href="#lib.iso.caiso.Market.RTM" title="Link to this definition"></a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="lib.iso.caiso.Market.RTD">
+<span class="sig-name descname"><span class="pre">RTD</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'RTD'</span></em><a class="headerlink" href="#lib.iso.caiso.Market.RTD" title="Link to this definition"></a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">

@@ -6,7 +6,7 @@ This page documents the system operations and market data products available thr
 Actual System Lambda
 --------------------
 
-**Report:** NP6-905-CD
+**Report:** NP6-322-CD
 **Method:** ``get_actual_system_lambda()``
 **Update Frequency:** Every 5 minutes (SCED)
 
