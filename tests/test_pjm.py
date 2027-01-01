@@ -813,6 +813,37 @@ def test_get_load_forecast_historical(client, monkeypatch):
     assert captured["endpoint"] == PJMEndpoint.LOAD_FRCSTD_HIST
 
 
+def test_historical_forecast_preserves_evaluations_across_pages(client, monkeypatch):
+    """Keep distinct evaluations even when the delivery hour and MW are unchanged."""
+    client.config.page_row_count = 4
+    header = "evaluated_at_utc,forecast_hour_beginning_utc,forecast_area,forecast_load_mw"
+    # MIDATL, 2023-12-27 19:00 UTC. The last two evaluations straddle a page break.
+    rows = [
+        "2023-12-26 10:45,2023-12-27 19:00,MIDATL,30153",
+        "2023-12-26 14:45,2023-12-27 19:00,MIDATL,30829",
+        "2023-12-26 16:45,2023-12-27 19:00,MIDATL,31484",
+        "2023-12-26 22:45,2023-12-27 19:00,MIDATL,30612",
+        "2023-12-27 04:45,2023-12-27 19:00,MIDATL,30612",
+    ]
+    starts = []
+
+    def fake_make_request(endpoint, params, accept=None, return_response=False):
+        assert endpoint == PJMEndpoint.LOAD_FRCSTD_HIST.value
+        assert "forecast_hour_beginning_ept" in params
+        assert "row_is_current" not in params
+        assert accept == "text/csv" and return_response
+        starts.append(params["startRow"])
+        page = {1: rows[:4], 5: rows[4:]}[params["startRow"]]
+        content = "\r\n".join([header, *page, ""]).encode()
+        return SimpleNamespace(content=content, headers={"X-TotalRows": "5"})
+
+    monkeypatch.setattr(client, "_make_request", fake_make_request)
+    assert client.get_load_forecast("historical", date(2023, 12, 27), 1)
+    assert starts == [1, 5]
+    path = client.config.data_dir / "2023-12-27_to_2023-12-27_load_frcstd_hist.csv"
+    assert path.read_text(encoding="utf-8").splitlines() == [header, *rows]
+
+
 def test_get_load_forecast_7day(client, monkeypatch):
     """Test 7-day load forecast download."""
     captured = {}
